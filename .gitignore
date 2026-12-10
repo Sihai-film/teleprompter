@@ -1,0 +1,11 @@
+dist/
+build_cache/
+app/python/
+app/cert.pem
+app/key.pem
+__pycache__/
+*.pyc
+*.mp4
+*.webm
+.DS_Store
+Thumbs.db
