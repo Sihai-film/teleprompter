@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>提词器控制台</title>
+<style>
+:root{--bg:#0d0f12;--panel:#171a1f;--line:#2a2f37;--fg:#eef1f5;--dim:#8b93a0;--accent:#ffcf3f;--rec:#ff3b30;--ok:#34c759}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);font-family:"Microsoft YaHei","PingFang SC",sans-serif;overflow:hidden}
+button,textarea,input{font:inherit;color:inherit}
+[hidden]{display:none!important}
+#app{display:grid;grid-template-columns:minmax(300px,42%) 1fr;grid-template-rows:auto 1fr;height:100%;gap:0}
+header{grid-column:1/3;display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{font-size:16px;margin:0 8px 0 0}
+.pill{font-size:13px;padding:4px 10px;border-radius:12px;background:var(--panel);border:1px solid var(--line);color:var(--dim)}
+.pill.on{color:var(--ok);border-color:var(--ok)}
+.pill.rec{color:#fff;background:var(--rec);border-color:var(--rec)}
+header .sp{flex:1}
+.stepBox{display:flex;align-items:center;gap:8px}
+.stepBox input{width:110px;accent-color:var(--accent)}
+.stepBox b{color:var(--fg);min-width:52px;font-variant-numeric:tabular-nums}
+.btn{padding:8px 14px;border-radius:10px;border:1px solid var(--line);background:var(--panel);cursor:pointer}
+.btn:hover{border-color:var(--dim)}
+.btn.pri{background:var(--accent);color:#1a1400;border-color:var(--accent);font-weight:700}
+#recBtn{background:var(--rec);border-color:var(--rec);color:#fff;font-weight:700;min-width:120px}
+#recBtn.on{background:#fff;color:var(--rec)}
+/* 左：手机画面 */
+#left{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+#camWrap{flex:1;position:relative;background:#000;min-height:0;display:grid;place-items:center}
+#cam{max-width:100%;max-height:100%;object-fit:contain}
+#camEmpty{position:absolute;color:var(--dim);text-align:center;line-height:1.8;padding:20px;font-size:14px}
+#setWrap{padding:10px 14px;display:grid;grid-template-columns:1fr 1fr;gap:8px 14px;border-top:1px solid var(--line)}
+#setWrap label{font-size:12px;color:var(--dim);display:flex;justify-content:space-between}
+#setWrap label b{color:var(--fg);font-variant-numeric:tabular-nums}
+#setWrap input{width:100%;accent-color:var(--accent)}
+#setWrap .t{grid-column:1/3;font-size:12px;color:var(--dim)}
+/* 右：稿子（和手机上一模一样地换行） */
+#right{position:relative;overflow:hidden;cursor:ns-resize;min-height:0}
+#text{position:absolute;left:50%;top:0;width:min(820px,90%);transform:translateX(-50%);margin:0;white-space:pre-wrap;word-break:break-all;
+  overflow-wrap:anywhere;line-break:anywhere;font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  font-size:30px;line-height:1.7;font-weight:600;will-change:transform}
+#text.exact{white-space:pre;word-break:normal;overflow-wrap:normal;line-break:auto;width:auto}
+#mark{position:absolute;left:0;right:0;border-top:2px solid rgba(255,207,63,.5);pointer-events:none}
+#hint{position:absolute;right:14px;bottom:10px;font-size:12px;color:var(--dim);pointer-events:none}
+#toast{position:fixed;left:50%;top:60px;transform:translateX(-50%);background:#000c;padding:10px 16px;border-radius:10px;font-size:14px;z-index:9}
+/* 编辑稿子 */
+#editor{position:fixed;inset:0;background:#000b;display:grid;place-items:center;z-index:8}
+#editor .box{width:min(860px,92vw);background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px}
+#editor textarea{width:100%;height:60vh;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:12px;font-size:16px;line-height:1.7;resize:vertical}
+#editor .row{display:flex;gap:10px;justify-content:flex-end}
+#qrBox{position:fixed;inset:0;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;z-index:50}
+#qrCard{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:24px 28px;text-align:center;max-width:440px;width:calc(100% - 32px)}
+#qrCard h2{margin:0 0 6px;font-size:20px}
+#qrImg{background:#fff;padding:14px;border-radius:10px;display:inline-block;margin:12px 0}
+#qrImg img{display:block;width:240px;height:240px;image-rendering:pixelated}
+#qrUrl{font-size:18px;font-weight:bold;color:var(--accent);word-break:break-all;user-select:all}
+#qrCard ol{text-align:left;color:var(--dim);font-size:14px;line-height:1.7;padding-left:20px;margin:12px 0}
+#qrCard .row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:8px}
+#qrCard button{background:var(--line);border:0;border-radius:8px;padding:8px 14px;cursor:pointer}
+#qrCard button.main{background:var(--accent);color:#000;font-weight:bold}
+#phoneUrl{cursor:pointer}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <h1>提词器控制台</h1>
+    <span class="pill" id="phoneSt">还没有设备在拍摄</span>
+    <span class="pill" id="phoneUrl" title="点一下显示二维码">📱 手机扫码连接</span>
+    <span class="pill" id="recSt" hidden>● 00:00</span>
+    <span class="sp"></span>
+    <label class="pill stepBox" for="stepIn">滚一格走 <input type="range" id="stepIn" min="0.1" max="1" step="0.05"> <b id="stepV"></b></label>
+    <button class="btn" id="editBtn">编辑稿子</button>
+    <button class="btn" id="topBtn">回到开头</button>
+    <button class="btn" id="recBtn">开始录制</button>
+  </header>
+
+  <section id="left">
+    <div id="camWrap">
+      <img id="cam" alt="">
+      <div id="camEmpty">手机还没开始拍摄。<br>在手机上打开提词器，点「开始拍摄」，<br>这里就能看到手机镜头的画面。</div>
+    </div>
+    <div id="setWrap">
+      <div class="t">调手机上的字幕（实时同步到手机）</div>
+      <div><label>字号 <b id="v_size"></b></label><input type="range" id="s_size" min="18" max="80" step="1"></div>
+      <div><label>行距 <b id="v_lh"></b></label><input type="range" id="s_lh" min="1.1" max="2.4" step="0.05"></div>
+      <div><label>字幕宽度 <b id="v_width"></b></label><input type="range" id="s_width" min="50" max="100" step="1"></div>
+      <div><label>字幕区高度 <b id="v_boxh"></b></label><input type="range" id="s_boxh" min="20" max="80" step="1"></div>
+      <div><label>离顶部 <b id="v_boxtop"></b></label><input type="range" id="s_boxtop" min="0" max="60" step="1"></div>
+      <div><label>底色深浅 <b id="v_bg"></b></label><input type="range" id="s_bg" min="0" max="90" step="1"></div>
+    </div>
+  </section>
+
+  <section id="right">
+    <pre id="text"></pre>
+    <div id="mark"></div>
+    <div id="hint">滚轮滚稿子 · 右键或 R 开始/停止录制 · Home 回到开头</div>
+  </section>
+</div>
+
+<div id="editor" hidden>
+  <div class="box">
+    <b>编辑稿子</b>
+    <textarea id="scriptIn" placeholder="把稿子粘贴到这里。你怎么换行，手机上就怎么换行。"></textarea>
+    <div class="row"><button class="btn" id="cancelEdit">取消</button><button class="btn pri" id="saveEdit">保存并发到手机</button></div>
+  </div>
+</div>
+<div id="toast" hidden></div>
+
+<div id="qrBox" hidden><div id="qrCard">
+  <h2>用手机相机扫一扫</h2>
+  <div style="color:var(--dim);font-size:14px">手机和这台电脑要连同一个 Wi-Fi</div>
+  <div id="qrImg"></div>
+  <div>或者在手机 Safari 地址栏输入：</div>
+  <div id="qrUrl">…</div>
+  <ol>
+    <li>扫码后用 Safari 打开</li>
+    <li>第一次会提示「此连接非私人连接」：点「显示详细信息」→「访问此网站」</li>
+    <li>允许使用相机和麦克风，点「开始拍摄」</li>
+  </ol>
+  <div class="row"><button id="qrNext" hidden>扫了打不开？换一个地址</button><button class="main" id="qrClose">知道了</button></div>
+</div></div>
+<script src="qrcode.js"></script>
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const post = (url, obj) => fetch(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(obj)}).catch(()=>{});
+const store = { get(k,d){ try{ const v = localStorage.getItem('tcpc_'+k); return v === null ? d : JSON.parse(v); }catch(e){ return d; } },
+                set(k,v){ try{ localStorage.setItem('tcpc_'+k, JSON.stringify(v)); }catch(e){} } };
+let st = null, script = '', geo = null, geoKey = '';
+// 位置一律按「第几行」记（可以是小数），拍摄设备和电脑都一样
+let pos = 0, ptarget = 0, raf = 0, lineH = 51, maxPos = 0, markPx = 0, localUntil = 0;
+const DEFAULTS = {size:34, lh:1.5, width:90, boxh:38, boxtop:4, bg:45};
+const UNIT = {size:'px', lh:'', width:'%', boxh:'%', boxtop:'%', bg:'%'};
+
+/* ---------- 每格滚多少 ---------- */
+const stepIn = $('stepIn');
+stepIn.value = store.get('step', 0.3);
+const showStep = () => { $('stepV').textContent = stepIn.value + ' 行'; store.set('step', stepIn.value); };
+stepIn.oninput = showStep; showStep();
+
+/* ---------- 排版：拍摄设备排好的每一行，原样照抄，电脑这边不再自己换行 ---------- */
+function layout(){
+  const R = $('right').getBoundingClientRect(), t = $('text');
+  markPx = Math.round(R.height * 0.33);
+  if (geo && geo.lines){
+    t.classList.add('exact');
+    t.textContent = geo.lines.join('\n');
+    // 按拍摄设备的比例放大；电脑字体略宽时再缩一点，保证一行都放得下、绝不折行
+    let fs = geo.fs * Math.min((R.width * 0.92) / geo.w, 3);
+    t.style.fontSize = fs + 'px'; t.style.lineHeight = geo.lh; t.style.width = 'auto';
+    if (t.scrollWidth > R.width * 0.96){ fs *= (R.width * 0.96) / t.scrollWidth; t.style.fontSize = fs + 'px'; }
+    lineH = fs * geo.lh;
+    maxPos = geo.maxY / geo.lineH;
+  } else {
+    t.classList.remove('exact');
+    t.textContent = script || '（还没有稿子，点右上角「编辑稿子」）';
+    t.style.fontSize = ''; t.style.lineHeight = ''; t.style.width = '';
+    lineH = parseFloat(getComputedStyle(t).lineHeight) || 51;
+    maxPos = Math.max(0, (t.scrollHeight - R.height) / lineH);
+  }
+  t.style.paddingTop = (markPx - lineH * 0.55) + 'px';
+  t.style.paddingBottom = R.height + 'px';
+  if (geo && geo.lines) maxPos = Math.max(0, geo.lines.length - 1);
+  $('mark').style.top = markPx + 'px';
+}
+// 「第几行」和「第几个字」互相换算（按主拍摄设备的排版）
+function chFromPos(p){
+  if (!geo || !geo.starts) return 0;
+  const i = Math.max(0, Math.min(geo.lines.length - 1, Math.floor(p)));
+  return geo.starts[i] + (p - i) * Math.max(1, geo.lines[i].length);
+}
+function posFromCh(c){
+  if (!geo || !geo.starts) return 0;
+  let i = 0; while (i + 1 < geo.starts.length && geo.starts[i + 1] <= c) i++;
+  return i + Math.min(1, (c - geo.starts[i]) / Math.max(1, geo.lines[i].length));
+}
+let lastMove = -1; const myId = 'pc' + Math.random().toString(36).slice(2);
+const clamp = v => Math.max(0, Math.min(maxPos, v));
+function tick(){
+  pos += (ptarget - pos) * 0.3; if (Math.abs(ptarget - pos) < 0.003) pos = ptarget;
+  $('text').style.transform = `translate(-50%, ${-(pos * lineH).toFixed(1)}px)`;
+  raf = pos === ptarget ? 0 : requestAnimationFrame(tick);
+}
+function go(v){ ptarget = clamp(v); if (!raf) raf = requestAnimationFrame(tick); }
+
+/* ---------- 鼠标滚轮：不管鼠标报多大的数，滚一格只走固定一小步 ---------- */
+let wheelAcc = 0, sendT = 0;
+function notches(e){
+  let d = e.deltaY; if (e.deltaMode === 1) d *= 33; else if (e.deltaMode === 2) d *= 300;
+  if (Math.abs(d) >= 50){ wheelAcc = 0; return Math.sign(d); }
+  wheelAcc += d;   // 触控板、高精度滚轮：攒够一格再走
+  if (Math.abs(wheelAcc) >= 100){ const s = Math.sign(wheelAcc); wheelAcc = 0; return s; }
+  return 0;
+}
+function moved(){
+  localUntil = Date.now() + 700;
+  if (!sendT) sendT = setTimeout(() => { sendT = 0; post('/api/move', {pos: ptarget, id: myId}); }, 30);
+}
+$('right').addEventListener('wheel', e => {
+  e.preventDefault();
+  const n = notches(e); if (!n) return;
+  go(ptarget + n * (+stepIn.value)); moved();
+}, {passive:false});
+$('right').addEventListener('contextmenu', e => { e.preventDefault(); toggleRec(); });
+addEventListener('keydown', e => {
+  if (!$('editor').hidden || e.target === stepIn) return;
+  if (e.key === 'r' || e.key === 'R') toggleRec();
+  else if (e.key === 'Home') toTop();
+  else if (e.key === 'ArrowDown') { go(ptarget + 1); moved(); }
+  else if (e.key === 'ArrowUp') { go(ptarget - 1); moved(); }
+  else return;
+  e.preventDefault();
+});
+function toTop(){ go(0); moved(); }
+$('topBtn').onclick = toTop;
+
+/* ---------- 录制：只有拍摄设备在录，这里按的就是它的开关 ---------- */
+function toggleRec(){
+  if (!st || !st.activeOnline) return toast('还没有设备在拍摄：先在手机上点「开始拍摄」');
+  post('/api/cmd', {cmd:'rec'});
+}
+$('recBtn').onclick = toggleRec;
+
+/* ---------- 编辑稿子 ---------- */
+$('editBtn').onclick = () => { $('scriptIn').value = script; $('editor').hidden = false; $('scriptIn').focus(); };
+$('cancelEdit').onclick = () => $('editor').hidden = true;
+$('saveEdit').onclick = async () => {
+  await post('/api/script', {script: $('scriptIn').value});
+  $('editor').hidden = true; toast('稿子已发到拍摄设备');
+};
+
+/* ---------- 拍摄设备上的字幕设置 ---------- */
+for (const key of Object.keys(DEFAULTS)){
+  const el = $('s_'+key);
+  el.addEventListener('input', () => { $('v_'+key).textContent = el.value + UNIT[key]; post('/api/settings', {settings:{[key]: el.value}}); });
+}
+function showSettings(s){
+  for (const key of Object.keys(DEFAULTS)){
+    const el = $('s_'+key); if (document.activeElement === el) continue;
+    el.value = s[key] ?? DEFAULTS[key]; $('v_'+key).textContent = el.value + UNIT[key];
+  }
+}
+
+/* ---------- 同步 ---------- */
+let lastGeoVer = -1, lastMsg = null;
+let urls = [], urlI = 0, qrClosed = false, qrAuto = false;
+function setUrls(u){
+  if (JSON.stringify(u) === JSON.stringify(urls)) return;
+  urls = u; urlI = 0; drawQr();
+}
+function drawQr(){
+  $('qrNext').hidden = urls.length < 2;
+  if (!urls.length){ $('qrUrl').textContent = '没找到这台电脑在 Wi-Fi 里的地址：请先连上 Wi-Fi，再关掉黑窗口重新打开提词器'; $('qrImg').innerHTML = ''; return; }
+  const u = urls[urlI % urls.length];
+  $('qrUrl').textContent = u;
+  try{ const q = qrcode(0, 'M'); q.addData(u); q.make(); $('qrImg').innerHTML = q.createImgTag(8, 0); }catch(e){ $('qrImg').textContent = ''; }
+}
+function showQr(){ if ($('qrBox').hidden){ $('qrBox').hidden = false; qrAuto = true; } }
+function hideQr(){ $('qrBox').hidden = true; }
+$('qrClose').onclick = () => { qrClosed = true; hideQr(); };
+$('qrNext').onclick = () => { urlI++; drawQr(); };
+$('phoneUrl').onclick = () => { $('qrBox').hidden = false; qrAuto = false; };
+function apply(s){
+  const first = !st; st = s;
+  if (typeof s.script === 'string') script = s.script;
+  // 主拍摄设备的排版变了：照抄它的每一行
+  if (first || s.geoVer !== lastGeoVer){
+    lastGeoVer = s.geoVer; geo = s.geo && s.geo.lines ? s.geo : null;
+    layout(); pos = ptarget = clamp(s.pos || 0); tick(); lastMove = s.moveSeq;
+  } else if (!geo && typeof s.script === 'string' && $('text').textContent !== (script || '（还没有稿子，点右上角「编辑稿子」）')){
+    layout(); tick();
+  }
+  // 别的屏幕滚了：跟上
+  if (s.moveSeq !== lastMove){
+    lastMove = s.moveSeq;
+    if (s.fromId !== myId && Date.now() > localUntil) go(s.pos || 0);
+  }
+  showSettings(s.settings || {});
+  const on = !!s.activeOnline, rec = s.rec || {};
+  $('phoneSt').textContent = on ? ('主拍摄设备：' + (s.activeDevice || '设备') + ' · 已连接') : (s.active ? ('主拍摄设备：' + (s.activeDevice || '设备') + ' · 断开了') : '还没有设备在拍摄');
+  $('phoneSt').classList.toggle('on', on);
+  if (s.phoneUrls) setUrls(s.phoneUrls);
+  // 还没有手机连上：自动弹出二维码（手动关掉就不再自动弹）
+  if (!on && !qrClosed && !s.active) showQr(); else if (on && !$('qrBox').hidden && qrAuto) hideQr();
+  $('recSt').hidden = !rec.recording;
+  $('recSt').classList.toggle('rec', !!rec.recording);
+  $('recSt').textContent = '● 录制中 ' + String(Math.floor((rec.recSec||0)/60)).padStart(2,'0') + ':' + String((rec.recSec||0)%60).padStart(2,'0');
+  $('recBtn').textContent = rec.recording ? '停止录制' : '开始录制';
+  $('recBtn').classList.toggle('on', !!rec.recording);
+  $('camEmpty').hidden = on;
+  if (lastMsg === null) lastMsg = s.msgSeq;
+  if (s.msgSeq !== lastMsg){ lastMsg = s.msgSeq; if (s.msg) toast(s.msg); }
+}
+const es = new EventSource('/api/events');
+es.onmessage = e => { try{ apply(JSON.parse(e.data)); }catch(err){ console.error(err); } };
+es.onerror = () => { $('phoneSt').textContent = '电脑端服务没开'; $('phoneSt').classList.remove('on'); };
+$('cam').src = '/api/video';
+$('cam').onerror = () => setTimeout(() => $('cam').src = '/api/video?' + Date.now(), 2000);
+addEventListener('resize', () => { layout(); tick(); });
+
+window.__tc = { get pos(){ return ptarget; }, get lines(){ return geo && geo.lines; } };
+let toastT = 0;
+function toast(m){ const t=$('toast'); t.textContent=m; t.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>t.hidden=true,2600); }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,717 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#000000">
+<title>提词器</title>
+<style>
+:root{
+  --bg:#0d0f12; --panel:#171a1f; --line:#2a2f37; --fg:#eef1f5; --dim:#8b93a0;
+  --accent:#ffcf3f; --rec:#ff3b30;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--fg);
+  font-family:-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;overscroll-behavior:none}
+button,input,select,textarea{font:inherit;color:inherit}
+[hidden]{display:none!important}
+
+/* ---------- 设置页 ---------- */
+#setup{max-width:720px;margin:0 auto;padding:max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) 120px max(16px,env(safe-area-inset-left));display:flex;flex-direction:column;gap:16px}
+h1{font-size:22px;margin:4px 0 0}
+.sub{color:var(--dim);font-size:13px;margin:0}
+textarea#script{width:100%;min-height:42vh;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;font-size:17px;line-height:1.6;resize:vertical}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:480px){.grid{grid-template-columns:1fr}}
+.field{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;gap:6px;min-width:0}
+.field label{font-size:13px;color:var(--dim);display:flex;justify-content:space-between}
+.field label b{color:var(--fg);font-weight:600;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--accent)}
+select{background:transparent;border:0;padding:4px 0;font-size:16px}
+select option{background:var(--panel)}
+.check{flex-direction:row;align-items:center;justify-content:space-between}
+.check input{width:22px;height:22px;accent-color:var(--accent)}
+.go{position:fixed;left:0;right:0;bottom:0;padding:12px max(16px,env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:linear-gradient(transparent,var(--bg) 30%)}
+.go button{width:100%;max-width:720px;display:block;margin:0 auto;padding:16px;border:0;border-radius:14px;background:var(--accent);color:#1a1400;font-size:18px;font-weight:700}
+.tip{font-size:13px;color:var(--dim);line-height:1.7;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.tip b{color:var(--fg)}
+#err{color:#ff8a80;font-size:14px}
+
+/* ---------- 拍摄页 ---------- */
+#shoot{position:fixed;inset:0;background:#000;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#setup #adjust{display:none}
+#adjBtn{position:absolute;top:calc(10px + env(safe-area-inset-top));right:max(12px,env(safe-area-inset-right));z-index:6;
+  padding:8px 14px;border-radius:18px;border:0;background:rgba(0,0,0,.5);color:#fff;font-size:14px;backdrop-filter:blur(6px)}
+#sheet{position:absolute;left:0;right:0;bottom:0;max-height:62%;overflow:auto;z-index:8;
+  background:rgba(18,20,24,.92);backdrop-filter:blur(10px);border-radius:16px 16px 0 0;
+  padding:12px max(14px,env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+#sheet .head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:15px;font-weight:600}
+#sheet .head button{border:0;background:var(--accent);color:#1a1400;border-radius:10px;padding:8px 16px;font-weight:700}
+#sheet .grid{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+#sheet .field{padding:8px 10px;background:rgba(255,255,255,.06)}
+@media (orientation:landscape){#sheet{left:auto;width:min(420px,60%);top:0;max-height:none;border-radius:16px 0 0 16px}}
+#cam.mirror{transform:scaleX(-1)}
+#feed{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}
+#text.exact{white-space:pre;word-break:normal;overflow-wrap:normal;line-break:auto}
+#box{position:absolute;left:0;right:0;overflow:hidden;
+  -webkit-mask-image:linear-gradient(transparent 0,#000 14%,#000 86%,transparent 100%);
+          mask-image:linear-gradient(transparent 0,#000 14%,#000 86%,transparent 100%)}
+#boxbg{position:absolute;inset:0;background:#000}
+#text{position:absolute;top:0;left:50%;white-space:pre-wrap;font-family:-apple-system,"PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;word-break:break-all;overflow-wrap:anywhere;
+  line-break:anywhere;color:#fff;font-weight:600;text-shadow:0 1px 3px rgba(0,0,0,.9);will-change:transform;margin:0}
+#mark{position:absolute;left:0;right:0;height:0;pointer-events:none}
+#mark::before,#mark::after{content:"";position:absolute;top:-8px;border:7px solid transparent}
+#mark::before{left:4px;border-left-color:var(--accent)}
+#mark::after{right:4px;border-right-color:var(--accent)}
+#prog{position:absolute;right:3px;width:3px;border-radius:2px;background:rgba(255,255,255,.15)}
+#prog i{display:block;width:100%;background:var(--accent);border-radius:2px;height:0}
+
+#bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:space-between;
+  padding:14px max(20px,env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left));
+  background:linear-gradient(transparent,rgba(0,0,0,.55))}
+.round{width:50px;height:50px;border-radius:50%;border:0;background:rgba(255,255,255,.16);font-size:14px;color:#fff;backdrop-filter:blur(6px)}
+#recBtn{width:74px;height:74px;border-radius:50%;border:4px solid #fff;background:transparent;padding:0;display:grid;place-items:center}
+#recBtn i{width:56px;height:56px;border-radius:50%;background:var(--rec);transition:all .2s}
+#recBtn.on i{width:28px;height:28px;border-radius:6px}
+#timer{position:absolute;top:calc(10px + env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+  background:var(--rec);color:#fff;font-size:14px;font-weight:700;padding:3px 10px;border-radius:6px;font-variant-numeric:tabular-nums;z-index:5}
+#toast{position:absolute;left:50%;bottom:130px;transform:translateX(-50%);background:rgba(0,0,0,.8);color:#fff;
+  padding:10px 16px;border-radius:10px;font-size:14px;max-width:86%;text-align:center;z-index:9}
+
+/* 录完弹层 */
+#done{position:absolute;inset:0;background:rgba(0,0,0,.85);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;z-index:10}
+#done video{max-width:100%;max-height:52vh;border-radius:10px;background:#000}
+#done .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+#done button,#done a{padding:12px 18px;border-radius:10px;border:0;font-size:16px;font-weight:600;text-decoration:none}
+.pri{background:var(--accent);color:#1a1400}
+.sec{background:#2b3038;color:#fff}
+#follow{position:absolute;left:50%;bottom:calc(104px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:6;
+  background:rgba(0,0,0,.6);color:#fff;font-size:12px;padding:5px 10px;border-radius:8px;white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis}
+#done p{color:var(--dim);font-size:13px;margin:0;text-align:center;line-height:1.6}
+</style>
+</head>
+<body>
+
+<!-- ============ 设置页 ============ -->
+<section id="setup">
+  <div>
+    <h1>提词器</h1>
+    <p class="sub">字贴在取景画面上，鼠标滚轮控制滚动。排版进拍摄页就锁死，滚动时绝不重排。</p>
+  </div>
+
+  <textarea id="script" placeholder="把稿子粘贴到这里。你怎么换行，提词器就怎么换行，不会自己按句号拆行。"></textarea>
+
+  <div class="grid">
+    <div class="field"><label>摄像头</label>
+      <select id="facing"><option value="user">前置</option><option value="environment">后置</option></select></div>
+    <div class="field"><label>画质</label>
+      <select id="res"><option value="1080">1080p</option><option value="720">720p</option><option value="2160">4K（手机支持才行）</option></select></div>
+  </div>
+  <p class="sub">字号、位置、底色这些，进拍摄页点右上角「调整」，对着取景画面边看边调。</p>
+
+  <div id="adjust" class="grid">
+    <div class="field"><label>字号 <b id="vSize"></b></label><input id="size" type="range" min="18" max="80" step="1" value="34"></div>
+    <div class="field"><label>行距 <b id="vLh"></b></label><input id="lh" type="range" min="1.1" max="2.4" step="0.05" value="1.5"></div>
+    <div class="field"><label>字幕宽度（占屏幕） <b id="vWidth"></b></label><input id="width" type="range" min="50" max="100" step="1" value="90"></div>
+    <div class="field"><label>字幕区高度（占屏幕） <b id="vBoxH"></b></label><input id="boxh" type="range" min="20" max="80" step="1" value="38"></div>
+    <div class="field"><label>字幕区位置（离顶部） <b id="vBoxTop"></b></label><input id="boxtop" type="range" min="0" max="60" step="1" value="4"></div>
+    <div class="field"><label>字幕底色深浅 <b id="vBg"></b></label><input id="bg" type="range" min="0" max="90" step="1" value="45"></div>
+    <div class="field"><label>滚轮每滚一格走多少 <b id="vStep"></b></label><input id="step" type="range" min="0.1" max="1" step="0.05" value="0.3"></div>
+    <div class="field"><label>阅读线位置（字幕区内） <b id="vMark"></b></label><input id="mark_" type="range" min="10" max="80" step="1" value="35"></div>
+    <div class="field check"><label for="mirror" style="color:var(--fg)">取景画面镜像（只影响你看到的，不影响成片）</label><input id="mirror" type="checkbox" checked></div>
+    <div class="field check"><label for="mirrorText" style="color:var(--fg)">字左右翻转（用反射式提词镜时开）</label><input id="mirrorText" type="checkbox"></div>
+  </div>
+
+  <div class="tip">
+    <b>怎么控制：</b>滚轮往下 = 字往上走；也能手指拖。键盘/翻页笔：↓ ↑ PageDown PageUp 空格。<br>
+    <b>开始/停止录制：</b>点红色按钮，或按鼠标<b>右键</b>、键盘 R。<br>
+    <b>回到开头：</b>鼠标中键或键盘 Home。录制时字幕不会被录进视频。<br><b>想去掉上面的网址栏：</b>Safari 点分享按钮 →「添加到主屏幕」，以后从桌面图标打开就是全屏。
+  </div>
+  <div id="err"></div>
+  <div class="go"><button id="start">开始拍摄</button></div>
+</section>
+
+<!-- ============ 拍摄页 ============ -->
+<section id="shoot" hidden>
+  <video id="cam" playsinline muted autoplay></video>
+  <img id="feed" alt="" hidden>
+  <div id="box"><div id="boxbg"></div><pre id="text"></pre><div id="mark"></div></div>
+  <div id="prog"><i></i></div>
+  <div id="timer" hidden>00:00</div>
+  <button id="adjBtn">调整</button>
+  <div id="sheet" hidden><div class="head"><span>调整字幕（实时生效）</span><button id="sheetDone">好了</button></div></div>
+  <div id="bar">
+    <button class="round" id="back">返回</button>
+    <button id="recBtn" aria-label="录制"><i></i></button>
+    <button class="round" id="flip">翻转</button>
+  </div>
+  <div id="toast" hidden></div>
+  <div id="follow" hidden></div>
+  <div id="done" hidden>
+    <video id="playback" controls playsinline></video>
+    <div class="row">
+      <button class="pri" id="save">保存到手机</button>
+      <button class="sec" id="again">再录一条</button>
+    </div>
+    <p id="doneInfo"></p>
+  </div>
+</section>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem('tc_'+k); return v === null ? d : JSON.parse(v); }catch(e){ return d; } },
+  set(k, v){ try{ localStorage.setItem('tc_'+k, JSON.stringify(v)); }catch(e){} }
+};
+const UA = navigator.userAgent;
+const MOBILE = /iPhone|iPad|Android/.test(UA) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(UA));
+const DEVICE = /iPhone/.test(UA) ? 'iPhone' : /iPad/.test(UA) ? 'iPad' : /Android/.test(UA) ? '安卓手机' : '电脑浏览器';
+const MY_ID = Math.random().toString(36).slice(2);
+
+/* =====================================================================
+   角色：
+   solo   —— 没连上电脑（电脑端没开），自己单独用
+   main   —— 主拍摄设备：自己排版、自己录、把排好的每一行发给别人
+   follow —— 跟随屏：不开摄像头，显示主拍摄设备的画面，照抄它的每一行
+   位置一律用「主拍摄设备的第几行」（可带小数），所有屏幕通用。
+   ===================================================================== */
+let role = 'solo';
+
+/* ---------- 设置项 ---------- */
+const SYNCED = ['size','lh','width','boxh','boxtop','bg'];       // 所有屏幕共用
+const sliders = {size:['vSize','px'], lh:['vLh',''], width:['vWidth','%'], boxh:['vBoxH','%'], boxtop:['vBoxTop','%'], bg:['vBg','%'], step:['vStep',' 行'], mark_:['vMark','%']};
+function showSlider(id){ const [out, unit] = sliders[id]; $(out).textContent = $(id).value + unit; }
+for (const id of Object.keys(sliders)){
+  const el = $(id); el.value = store.get(id, el.value); showSlider(id);
+  el.addEventListener('input', () => {
+    showSlider(id); store.set(id, el.value);
+    if (SYNCED.includes(id) && role !== 'solo') net.post('/api/settings', {settings:{[id]: el.value}});
+    if (!$('shoot').hidden) relayout();
+  });
+}
+for (const id of ['facing','res']){ const el=$(id); el.value = store.get(id, el.value); el.addEventListener('change',()=>store.set(id,el.value)); }
+for (const id of ['mirror','mirrorText']){ const el=$(id); el.checked = store.get(id, el.checked);
+  el.addEventListener('change',()=>{ store.set(id,el.checked); $('cam').classList.toggle('mirror', facing === 'user' && $('mirror').checked); render(); }); }
+
+/* ---------- 稿子 ---------- */
+const scriptEl = $('script');
+let scriptText = store.get('script', '大家好，欢迎来到我的频道。\n今天跟大家聊一个我自己一直在用的小工具。\n\n这一段是示例稿子，你把自己的稿子粘贴进来就行。你在这里怎么换行，拍的时候就怎么换行；句号、逗号、分号都不会让它自己跳行。');
+let scriptDirty = false;   // 在这台设备上改过稿子
+scriptEl.value = scriptText;
+scriptEl.addEventListener('input', () => { scriptText = scriptEl.value; scriptDirty = true; store.set('script', scriptText); });
+// 电脑上有稿子的话，先用电脑上的（没在这台改过的情况下）
+fetch('/api/state', {cache:'no-store'}).then(r => r.json()).then(s => {
+  if (!scriptDirty && typeof s.script === 'string' && s.script){ scriptText = s.script; scriptEl.value = s.script; store.set('script', s.script); }
+}).catch(()=>{});
+
+/* ---------- 摄像头（只有 solo / main 开） ---------- */
+let stream = null, facing = $('facing').value;
+let camPending = null;
+function openCam(){
+  if (stream) return Promise.resolve();
+  if (!camPending) camPending = openCamNow().finally(() => camPending = null);   // 同时调用多次也只开一次
+  return camPending;
+}
+async function openCamNow(){
+  const h = +$('res').value, w = Math.round(h*16/9);
+  const audio = { echoCancellation:false, noiseSuppression:false, autoGainControl:false };
+  try{ stream = await navigator.mediaDevices.getUserMedia({ video:{ facingMode: facing, width:{ideal:w}, height:{ideal:h}, frameRate:{ideal:30} }, audio }); }
+  catch(e){ stream = await navigator.mediaDevices.getUserMedia({ video:{facingMode:facing}, audio:true }); }
+  if (role === 'follow' || $('shoot').hidden){ stopCam(); return; }   // 开的过程中变成跟随屏/退出了：不用了
+  const cam = $('cam'); cam.srcObject = stream;
+  cam.classList.toggle('mirror', facing === 'user' && $('mirror').checked);
+  cam.play().catch(()=>{});   // 不等它：画面出来前也不耽误同步
+}
+function stopCam(){ if (stream){ stream.getTracks().forEach(t=>t.stop()); stream = null; } $('cam').srcObject = null; }
+
+/* ---------- 排版 ---------- */
+// main/solo：按自己的屏幕把稿子排成行；follow：照抄主拍摄设备的行，只按比例放大缩小，绝不自己换行。
+// 滚动只是整块往上推，排版不动。
+let lockedW = 0, boxH = 0, markPx = 0, lineH = 51, maxY = 0;
+let myGeo = null;      // main：我排好的行
+let mainGeo = null;    // follow：主拍摄设备排好的行
+function layoutBox(){
+  const box = $('box'), W = innerWidth, H = innerHeight;
+  lockedW = Math.round(W * $('width').value / 100);
+  boxH = Math.round(H * $('boxh').value / 100);
+  box.style.top = `calc(env(safe-area-inset-top) + ${Math.round(H * $('boxtop').value / 100)}px)`;
+  box.style.height = boxH + 'px';
+  $('boxbg').style.opacity = $('bg').value / 100;
+  markPx = Math.round(boxH * $('mark_').value / 100);
+  $('mark').style.top = markPx + 'px';
+  $('prog').style.top = box.style.top; $('prog').style.height = boxH + 'px';
+}
+function layout(){
+  layoutBox();
+  const t = $('text');
+  if (role === 'follow'){
+    t.classList.add('exact');
+    if (!mainGeo){ t.textContent = '（等主拍摄设备排好版…）'; t.style.fontSize = $('size').value + 'px'; t.style.lineHeight = $('lh').value; }
+    else {
+      t.textContent = mainGeo.lines.join('\n');
+      let fs = mainGeo.fs * lockedW / mainGeo.w;
+      t.style.fontSize = fs + 'px'; t.style.lineHeight = mainGeo.lh; t.style.width = 'auto';
+      const sw = t.scrollWidth; if (sw > lockedW){ fs *= lockedW / sw; t.style.fontSize = fs + 'px'; }
+    }
+    t.style.width = 'auto';
+    t.style.marginLeft = (-t.offsetWidth/2) + 'px';
+  } else {
+    t.classList.remove('exact');
+    t.textContent = scriptText || '（稿子是空的）';
+    t.style.width = lockedW + 'px'; t.style.marginLeft = (-lockedW/2) + 'px';
+    t.style.fontSize = $('size').value + 'px'; t.style.lineHeight = $('lh').value;
+  }
+  lineH = parseFloat(getComputedStyle(t).lineHeight) || (parseFloat(t.style.fontSize) * 1.5);
+  t.style.paddingTop = (markPx - lineH * 0.55) + 'px';
+  t.style.paddingBottom = boxH + 'px';
+  if (role === 'follow'){
+    maxY = mainGeo ? Math.max(0, (mainGeo.lines.length - 1) * lineH) : 0;
+    myGeo = null;
+  } else {
+    myGeo = readLines();
+    maxY = Math.max(0, (myGeo.lines.length - 1) * lineH);
+  }
+}
+// 把屏幕上实际排出来的每一行取出来，并记下每行从第几个字开始
+function readLines(){
+  const node = $('text').firstChild;
+  const g = { w: lockedW, fs: +$('size').value, lh: +$('lh').value, lines: [], starts: [] };
+  if (!node || !node.length){ g.lines = ['']; g.starts = [0]; return g; }
+  const str = node.data, r = document.createRange();
+  let cur = '', curStart = 0, lastTop = null;
+  for (let i = 0; i < str.length; i++){
+    const ch = str[i];
+    if (ch === '\n'){ g.lines.push(cur); g.starts.push(curStart); cur = ''; curStart = i + 1; lastTop = null; continue; }
+    r.setStart(node, i); r.setEnd(node, i + 1);
+    const rects = r.getClientRects(); const b = rects[rects.length - 1];
+    if (b && lastTop !== null && b.top > lastTop + 2){ g.lines.push(cur); g.starts.push(curStart); cur = ''; curStart = i; }
+    if (b) lastTop = b.top;
+    cur += ch;
+  }
+  g.lines.push(cur); g.starts.push(curStart);
+  return g;
+}
+// 「第几行」和「第几个字」互相换算（换排版时用来停在同一句）
+function geoNow(){ return role === 'follow' ? mainGeo : myGeo; }
+function chFromPos(g, p){
+  if (!g || !g.starts || !g.starts.length) return 0;
+  const i = Math.max(0, Math.min(g.lines.length - 1, Math.floor(p)));
+  return g.starts[i] + Math.min(1, p - i) * Math.max(1, g.lines[i].length);
+}
+function posFromCh(g, c){
+  if (!g || !g.starts || !g.starts.length) return 0;
+  let i = 0; while (i + 1 < g.starts.length && g.starts[i + 1] <= c) i++;
+  return i + Math.min(0.999, (c - g.starts[i]) / Math.max(1, g.lines[i].length));
+}
+// 重新排版（转屏、改字号…），停在原来读到的那一句
+function relayout(){
+  const ch = chFromPos(geoNow(), target / lineH);
+  layout();
+  const p = posFromCh(geoNow(), ch);
+  y = target = clamp(p * lineH); render();
+  if (role === 'main') net.sendGeo();
+}
+
+/* ---------- 滚动 ---------- */
+let y = 0, target = 0, raf = 0;
+const clamp = v => Math.max(0, Math.min(maxY, v));
+function render(){
+  const flip = $('mirrorText').checked ? ' scaleX(-1)' : '';
+  $('text').style.transform = `translate3d(0,${-y.toFixed(2)}px,0)${flip}`;
+  $('prog').firstElementChild.style.height = (maxY ? y/maxY*100 : 0) + '%';
+}
+function tick(){
+  y += (target - y) * 0.28;
+  if (Math.abs(target - y) < 0.3) y = target;
+  render();
+  raf = y === target ? 0 : requestAnimationFrame(tick);
+}
+function animateTo(v){ target = clamp(v); if (!raf) raf = requestAnimationFrame(tick); }
+function moveBy(d){ animateTo(target + d); net.moved(); }        // 自己滚：告诉所有屏幕
+function moveTo(v){ animateTo(v); net.moved(); }
+
+const shoot = $('shoot');
+let wheelAcc = 0;
+function wheelNotches(e){
+  // 不管鼠标报多大的数，滚一格只算一格 —— 不会一会儿一行、一会儿好几行
+  let d = e.deltaY; if (e.deltaMode === 1) d *= 33; else if (e.deltaMode === 2) d *= 300;
+  if (Math.abs(d) >= 50){ wheelAcc = 0; return Math.sign(d); }
+  wheelAcc += d;
+  if (Math.abs(wheelAcc) >= 100){ const s = Math.sign(wheelAcc); wheelAcc = 0; return s; }
+  return 0;
+}
+shoot.addEventListener('wheel', e => {
+  if (e.target.closest('#sheet')) return;
+  e.preventDefault();
+  const n = wheelNotches(e); if (n) moveBy(n * lineH * (+$('step').value));
+}, {passive:false});
+let dragY = null;
+shoot.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse'){ if (e.button === 1){ e.preventDefault(); moveTo(0); toast('回到开头'); } return; }
+  if (e.target.closest('button,#done,#sheet')) return;
+  dragY = e.clientY;
+});
+addEventListener('pointermove', e => { if (dragY === null) return; moveBy(dragY - e.clientY); dragY = e.clientY; });
+addEventListener('pointerup', () => dragY = null);
+addEventListener('pointercancel', () => dragY = null);
+shoot.addEventListener('contextmenu', e => { e.preventDefault(); recPress(); });
+shoot.addEventListener('auxclick', e => { if (e.button === 1) e.preventDefault(); });
+addEventListener('keydown', e => {
+  if (shoot.hidden) return;
+  const k = e.key;
+  if (k === 'ArrowDown') moveBy(lineH);
+  else if (k === 'ArrowUp') moveBy(-lineH);
+  else if (k === 'PageDown' || k === ' ') moveBy(lineH * 3);
+  else if (k === 'PageUp') moveBy(-lineH * 3);
+  else if (k === 'Home') moveTo(0);
+  else if (k === 'End') moveTo(maxY);
+  else if (k === 'r' || k === 'R') recPress();
+  else return;
+  e.preventDefault();
+});
+
+/* ---------- 录制（只在 main / solo 上真正录） ----------
+   连着电脑时「边录边传」：每录 1 秒就把这 1 秒传到电脑，传成功才从手机内存里删掉。
+   手机内存里不堆整条视频，录多长都不会因为 Safari 清内存而丢；断网会一直重试，按顺序补齐。
+   没连电脑（solo）时只能存在手机内存里，录完点「保存到手机」。 */
+let rec = null, t0 = 0, timerI = 0, ext = 'mp4', mime = '', fileName = '', localChunks = [], localUrl = '';
+let cur = null;          // 当前这条录像的上传状态
+const uploads = [];      // 还没传完的录像（按顺序传）
+let pumping = false;
+function pickMime(){
+  const list = ['video/mp4;codecs=avc1.640028,mp4a.40.2','video/mp4;codecs=avc1,mp4a','video/mp4','video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'];
+  for (const m of list) if (window.MediaRecorder && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) return m;
+  return '';
+}
+const recording = () => !!(rec && rec.state === 'recording');
+const pendingUpload = () => uploads.some(u => !u.finished);
+// 任何地方按录制都走这里：跟随屏把命令交给主拍摄设备
+function recPress(){
+  if (!$('done').hidden && role !== 'follow'){ $('again').click(); }
+  if (role === 'follow') net.post('/api/cmd', {cmd:'rec'});
+  else toggleRec();
+}
+function toggleRec(){ recording() ? stopRec() : startRec(); }
+function startRec(){
+  if (!stream) return toast('摄像头还没打开');
+  if (!window.MediaRecorder) return toast('这个浏览器不支持录制，请用 Chrome 或 Safari');
+  if (!$('done').hidden){ $('done').hidden = true; $('playback').pause(); }
+  mime = pickMime(); ext = mime.includes('mp4') ? 'mp4' : 'webm';
+  const h = +$('res').value;
+  const opts = { videoBitsPerSecond: h >= 2160 ? 35e6 : h >= 1080 ? 12e6 : 6e6, audioBitsPerSecond: 192000 };
+  if (mime) opts.mimeType = mime;
+  try{ rec = new MediaRecorder(stream, opts); }catch(e){ rec = new MediaRecorder(stream); }
+  fileName = `口播_${stamp()}.${ext}`;
+  const streamed = role === 'main';
+  cur = { name: fileName, streamed, queue: [], seq: 0, bytes: 0, stopped: false, finished: false, sec: 0 };
+  if (streamed) uploads.push(cur);
+  localChunks = [];
+  const me = cur;
+  rec.ondataavailable = e => {
+    if (!e.data || !e.data.size) return;
+    if (me.streamed){ me.queue.push(e.data); pump(); }
+    else localChunks.push(e.data);
+  };
+  rec.onstop = () => { me.stopped = true; me.sec = Math.round((Date.now()-t0)/1000); showDone(me); pump(); };
+  rec.start(1000);
+  t0 = Date.now();
+  showRecUI(true, 0);
+  timerI = setInterval(() => showRecUI(true, Math.floor((Date.now()-t0)/1000)), 250);
+  net.beat();
+}
+function stopRec(){
+  clearInterval(timerI);
+  showRecUI(false, 0);
+  if (recording()) rec.stop();
+  net.beat();
+}
+const sleep = ms => new Promise(ok => setTimeout(ok, ms));
+// 按顺序把每一小段传到电脑；失败就等一会儿重试，直到传上去为止
+async function pump(){
+  if (pumping) return; pumping = true;
+  let fails = 0;
+  while (true){
+    const u = uploads.find(x => !x.finished);
+    if (!u) break;
+    if (u.queue.length){
+      const piece = u.queue[0];
+      try{
+        const r = await fetch('/api/rec/chunk?name=' + encodeURIComponent(u.name) + '&seq=' + u.seq, {method:'POST', body: piece});
+        const j = await r.json().catch(() => ({}));
+        if (r.ok){ u.queue.shift(); u.seq++; u.bytes += piece.size; fails = 0; updateDoneInfo(); continue; }
+        throw new Error('server ' + r.status + ' ' + JSON.stringify(j));
+      }catch(e){
+        fails++; updateDoneInfo(fails);
+        if (fails === 1) fetch('/api/log', {method:'POST', body: '上传第 ' + u.seq + ' 段失败：' + e}).catch(()=>{});
+        await sleep(Math.min(5000, 500 * fails));
+        continue;
+      }
+    }
+    if (u.stopped){
+      try{
+        const r = await fetch('/api/rec/end', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({name: u.name, chunks: u.seq})});
+        if (!r.ok) throw new Error('end ' + r.status);
+        u.finished = true; fails = 0; updateDoneInfo();
+        if (u === shownRec) $('playback').src = '/api/rec/file?name=' + encodeURIComponent(u.name);
+        continue;
+      }catch(e){ fails++; updateDoneInfo(fails); await sleep(Math.min(5000, 500 * fails)); continue; }
+    }
+    break;   // 还在录，等下一段
+  }
+  pumping = false;
+}
+function showRecUI(on, sec){
+  $('recBtn').classList.toggle('on', on);
+  $('timer').hidden = !on;
+  $('timer').textContent = String(Math.floor(sec/60)).padStart(2,'0') + ':' + String(sec%60).padStart(2,'0');
+  for (const b of ['back','flip','adjBtn']) $(b).style.visibility = on ? 'hidden' : '';
+  if (on) $('sheet').hidden = true;
+}
+function stamp(){
+  const d = new Date(Date.now() + 8*3600e3);   // 北京时间
+  const p = n => String(n).padStart(2,'0');
+  return `${d.getUTCFullYear()}${p(d.getUTCMonth()+1)}${p(d.getUTCDate())}_${p(d.getUTCHours())}${p(d.getUTCMinutes())}${p(d.getUTCSeconds())}`;
+}
+let shownRec = null;
+function showDone(u){
+  shownRec = u;
+  if (!u.streamed){
+    const blob = new Blob(localChunks, { type: (rec && rec.mimeType) || mime || 'video/mp4' });
+    if (localUrl) URL.revokeObjectURL(localUrl);
+    localUrl = URL.createObjectURL(blob); u.bytes = blob.size; u.blob = blob;
+    $('playback').src = localUrl;
+  } else if (u.finished){
+    $('playback').src = '/api/rec/file?name=' + encodeURIComponent(u.name);
+  } else {
+    $('playback').removeAttribute('src');
+  }
+  $('done').hidden = false;
+  updateDoneInfo();
+}
+function updateDoneInfo(fails){
+  const u = shownRec; if (!u || $('done').hidden) return;
+  let line = `${u.name} · ${Math.floor(u.sec/60)}分${u.sec%60}秒 · ${(u.bytes/1048576).toFixed(1)} MB`;
+  if (!u.streamed) line += '\n没连电脑，视频只在手机上：请马上点「保存到手机」';
+  else if (u.finished) line += '\n✅ 已完整存到电脑（在电脑桌面上）';
+  else line += `\n正在传到电脑，还剩 ${u.queue.length} 段…` + (fails ? `（连不上电脑，第 ${fails} 次重试，别关这个页面）` : '');
+  if (ext === 'webm') line += '\n这个浏览器只能录 webm 格式，剪映等软件能直接导入。';
+  $('doneInfo').textContent = line;
+  $('save').textContent = u.streamed ? '也存一份到手机' : '保存到手机';
+  $('save').disabled = !!(u.streamed && !u.finished);
+}
+$('save').onclick = async () => {
+  const u = shownRec; if (!u) return;
+  if (u.streamed){
+    // 从电脑上下载回手机（走普通网址，不占网页内存）
+    const a = document.createElement('a'); a.href = '/api/rec/file?dl=1&name=' + encodeURIComponent(u.name); a.download = u.name;
+    document.body.appendChild(a); a.click(); a.remove();
+    toast('下载好后在「文件」App 的「下载」里，点分享 →「存储视频」就进相册');
+    return;
+  }
+  const file = new File([u.blob], u.name, { type: u.blob.type });
+  if (navigator.canShare && navigator.canShare({ files:[file] })){
+    try{ await navigator.share({ files:[file], title:u.name }); return; }catch(e){ if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a'); a.href = localUrl; a.download = u.name; document.body.appendChild(a); a.click(); a.remove();
+};
+$('again').onclick = () => { $('done').hidden = true; $('playback').pause(); };
+addEventListener('beforeunload', e => { if (recording() || pendingUpload()){ e.preventDefault(); e.returnValue = ''; } });
+$('recBtn').onclick = recPress;
+
+/* ---------- 切换角色 ---------- */
+async function becomeRole(r, s){
+  if (r === role) return;
+  const ch = chFromPos(geoNow(), target / lineH);   // 记住读到哪个字
+  role = r;
+  if (r === 'follow'){
+    if (recording()) stopRec();
+    stopCam();
+    $('cam').hidden = true; $('feed').hidden = false; $('feed').src = '/api/video?' + Date.now();
+    $('flip').style.display = 'none';
+    mainGeo = s && s.geo && s.geo.lines ? s.geo : null;
+    layout();
+    y = target = clamp((s ? s.pos : 0) * lineH); render();
+  } else {
+    $('feed').hidden = true; $('feed').removeAttribute('src'); $('cam').hidden = false;
+    $('flip').style.display = '';
+    mainGeo = null;
+    layout();
+    y = target = clamp(posFromCh(myGeo, ch) * lineH); render();
+    if (r === 'main') net.sendGeo();      // 先把排版发出去，再开摄像头（摄像头慢也不耽误别的屏幕）
+    openCam().catch(e => toast('摄像头打不开：' + (e.name === 'NotAllowedError' ? '请允许浏览器使用摄像头和麦克风' : e.message)));
+  }
+  updateBanner(s);
+}
+function updateBanner(s){
+  const f = $('follow');
+  if (role === 'follow'){ f.hidden = false; f.textContent = '跟随屏 · 主拍摄设备：' + ((s && s.activeDevice) || '—') + ' · 排版、录制都以它为准'; }
+  else f.hidden = true;
+}
+
+/* ---------- 和电脑同步 ---------- */
+const net = (() => {
+  let on = false, runId = 0, beatT = 0, frameT = 0, moveT = 0, frameBusy = false;
+  let lastSeq = -1, lastGeoVer = -1, lastMove = -1, lastCmd = null, lastMsg = null, localUntil = 0;
+  const canvas = document.createElement('canvas');
+  function post(path, obj){
+    obj = obj || {}; obj.id = MY_ID;
+    return fetch(path, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(obj)}).then(r => r.json()).catch(() => null);
+  }
+  function sendGeo(){
+    if (role !== 'main' || !myGeo) return;
+    post('/api/geo', {geo: myGeo, pos: target / lineH});
+  }
+  function beat(){
+    if (!on) return;
+    const o = {device: DEVICE, mobile: MOBILE};
+    if (role === 'main'){ o.recording = recording(); o.recSec = recording() ? Math.floor((Date.now()-t0)/1000) : 0; }
+    post('/api/beat', o);
+  }
+  function sendFrame(){
+    if (role !== 'main' || frameBusy || document.hidden) return;
+    const v = $('cam'); if (!v.videoWidth) return;
+    const w = 480, h = Math.round(w * v.videoHeight / v.videoWidth);
+    canvas.width = w; canvas.height = h;
+    const g = canvas.getContext('2d');
+    if (v.classList.contains('mirror')) g.setTransform(-1,0,0,1,w,0); else g.setTransform(1,0,0,1,0,0);
+    g.drawImage(v, 0, 0, w, h);
+    frameBusy = true;
+    canvas.toBlob(b => {
+      if (!b){ frameBusy = false; return; }
+      fetch('/api/frame', {method:'POST', body:b, headers:{'X-Id': MY_ID}}).catch(()=>{}).finally(() => frameBusy = false);
+    }, 'image/jpeg', 0.6);
+  }
+  async function apply(s){
+    // 1. 我是不是主拍摄设备
+    const want = s.active === MY_ID ? 'main' : 'follow';
+    if (want !== role) await becomeRole(want, s);
+    updateBanner(s);
+    // 2. 稿子
+    if (typeof s.script === 'string' && s.script !== scriptText){
+      scriptText = s.script; scriptEl.value = s.script; store.set('script', s.script); scriptDirty = false;
+      if (role === 'main'){ layout(); y = target = 0; render(); sendGeo(); toast('电脑发来了新稿子'); }
+    }
+    // 3. 共用的字幕设置
+    let changed = false;
+    for (const k of SYNCED){ const v = s.settings && s.settings[k]; if (v !== undefined && String(v) !== $(k).value){ $(k).value = v; store.set(k, v); showSlider(k); changed = true; } }
+    if (changed) relayout();
+    // 4. 跟随屏：主拍摄设备的排版变了，照抄新的行
+    if (role === 'follow' && s.geoVer !== lastGeoVer){
+      lastGeoVer = s.geoVer;
+      mainGeo = s.geo && s.geo.lines ? s.geo : null;
+      layout(); y = target = clamp(s.pos * lineH); render();
+    }
+    lastGeoVer = s.geoVer;
+    // 5. 别的屏幕滚了，跟上
+    if (s.moveSeq !== lastMove){
+      lastMove = s.moveSeq;
+      if (s.fromId !== MY_ID && Date.now() > localUntil) animateTo(s.pos * lineH);
+    }
+    // 6. 录制命令：只有主拍摄设备执行
+    if (lastCmd === null) lastCmd = s.cmdSeq;
+    if (s.cmdSeq !== lastCmd){ lastCmd = s.cmdSeq; if (role === 'main' && s.cmd === 'rec') toggleRec(); }
+    // 7. 跟随屏显示主拍摄设备的录制状态
+    if (role === 'follow') showRecUI(!!(s.rec && s.rec.recording), (s.rec && s.rec.recSec) || 0);
+    // 8. 提示（比如视频已存到电脑）
+    if (lastMsg === null) lastMsg = s.msgSeq;
+    if (s.msgSeq !== lastMsg){ lastMsg = s.msgSeq; if (s.msg) toast(s.msg); }
+  }
+  return {
+    post, sendGeo, beat,
+    // 点「开始拍摄」：问电脑我能不能当主拍摄设备
+    async start(){
+      const r = await post('/api/hello', {device: DEVICE, mobile: MOBILE});
+      if (!r || !r.role) return {role: 'solo'};
+      on = true; lastSeq = -1; lastGeoVer = -1; lastMove = -1; lastCmd = null; lastMsg = null;
+      if (scriptDirty){ await post('/api/script', {script: scriptText}); scriptDirty = false; }
+      const s = await fetch('/api/state', {cache:'no-store'}).then(x => x.json()).catch(() => null);
+      return {role: r.role, s};
+    },
+    // 开始收电脑的消息、每秒报到、传画面
+    run(){
+      const myRun = ++runId;
+      (async function loop(){
+        let fails = 0;
+        while (on && myRun === runId){
+          try{
+            const res = await fetch('/api/poll?since=' + lastSeq, {cache:'no-store'});
+            const s = await res.json(); lastSeq = s.seq; fails = 0;
+            try{ await apply(s); }catch(err){ fetch('/api/log', {method:'POST', body: String(err && err.stack || err)}).catch(()=>{}); }
+          }catch(e){ fails++; await new Promise(ok => setTimeout(ok, Math.min(3000, 300 * fails))); }
+        }
+      })();
+      clearInterval(beatT); clearInterval(frameT);
+      beatT = setInterval(beat, 1000); beat();
+      frameT = setInterval(sendFrame, 150);
+    },
+    stop(){
+      if (!on) return;
+      on = false; runId++; clearInterval(beatT); clearInterval(frameT);
+      post('/api/bye', {});
+    },
+    // 自己滚了：告诉所有屏幕（位置按主拍摄设备的第几行）
+    moved(){
+      if (!on) return;
+      localUntil = Date.now() + 700;
+      if (role === 'follow' && !mainGeo) return;
+      clearTimeout(moveT); moveT = setTimeout(() => post('/api/move', {pos: target / lineH}), 40);
+    }
+  };
+})();
+
+/* ---------- 页面切换 ---------- */
+let wake = null;
+async function keepAwake(){ try{ wake = await navigator.wakeLock.request('screen'); }catch(e){} }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !shoot.hidden) keepAwake(); });
+
+$('start').onclick = async () => {
+  $('err').textContent = '';
+  facing = $('facing').value;
+  $('setup').hidden = true; shoot.hidden = false;
+  try{ document.documentElement.requestFullscreen && await document.documentElement.requestFullscreen({navigationUI:'hide'}); }catch(e){}
+  keepAwake();
+  role = 'solo'; mainGeo = null;
+  layout(); y = target = 0; render();
+  const {role: r, s} = await net.start();   // 'main' / 'follow' / 'solo'（电脑端没开）
+  if (r === 'solo'){
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return toast('打不开摄像头：要用 https 地址打开这个网页');
+    try{ await openCam(); }catch(e){ toast('摄像头打不开：' + (e.name === 'NotAllowedError' ? '请允许浏览器使用摄像头和麦克风' : e.message)); }
+    return;
+  }
+  await becomeRole(r, s);
+  if (r === 'follow') toast('主拍摄设备是「' + ((s && s.activeDevice) || '另一台') + '」，这台当跟随屏：滚动同步，排版照抄它');
+  net.run();
+};
+$('back').onclick = () => {
+  if (recording()) return toast('先停止录制');
+  if (pendingUpload()) return toast('视频还在传到电脑，传完再返回');
+  net.stop(); stopCam();
+  $('feed').hidden = true; $('feed').removeAttribute('src'); $('cam').hidden = false; $('flip').style.display = '';
+  role = 'solo'; updateBanner(null);
+  shoot.hidden = true; $('setup').hidden = false;
+  try{ document.fullscreenElement && document.exitFullscreen(); }catch(e){}
+  try{ wake && wake.release(); }catch(e){}
+};
+addEventListener('pagehide', () => net.stop());
+$('flip').onclick = async () => {
+  facing = facing === 'user' ? 'environment' : 'user';
+  $('facing').value = facing; store.set('facing', facing);
+  stopCam(); try{ await openCam(); }catch(e){ toast('切换失败：' + e.message); }
+};
+let rzT = 0;
+addEventListener('resize', () => { if (shoot.hidden) return; clearTimeout(rzT); rzT = setTimeout(relayout, 150); });
+$('adjBtn').onclick = () => { $('sheet').appendChild($('adjust')); $('adjust').style.display = 'grid'; $('sheet').hidden = false; $('adjBtn').hidden = true; };
+$('sheetDone').onclick = () => { $('sheet').hidden = true; $('adjBtn').hidden = false; };
+
+// 只读的状态查看口（排查问题用）
+window.__tc = { get role(){ return role; }, get pos(){ return target / lineH; }, get lines(){ return role === 'follow' ? (mainGeo && mainGeo.lines) : (myGeo && myGeo.lines); }, get recording(){ return recording(); } };
+let toastT = 0;
+function toast(msg){ const t=$('toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(()=>t.hidden=true, 2600); }
+})();
+</script>
+</body>
+</html>
